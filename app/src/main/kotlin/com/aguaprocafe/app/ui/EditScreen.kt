@@ -2,6 +2,23 @@
 
 package com.aguaprocafe.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +79,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -106,7 +124,7 @@ fun EditScreen(
         snackbarHost = { SnackbarHost(avisos) },
         topBar = {
             MediumFlexibleTopAppBar(
-                title = { Text(if (draft.original == null) "Nova água" else "Editar água") },
+                title = { Text(if (draft.original == null) "Nova água" else "Editar água", fontFamily = Arredondada, fontWeight = FontWeight.ExtraBold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
                 },
@@ -133,7 +151,7 @@ fun EditScreen(
                     Button(
                         onClick = onSave,
                         shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
+                        modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight).pressScale(),
                         contentPadding = ButtonDefaults.MediumContentPadding,
                     ) { Text("Salvar", style = MaterialTheme.typography.titleMedium) }
                 }
@@ -266,12 +284,12 @@ private fun PhotoSection(draft: Draft, onCamera: () -> Unit, onGallery: () -> Un
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = onCamera, shapes = ButtonDefaults.shapes()) {
+                    FilledTonalButton(onClick = onCamera, shapes = ButtonDefaults.shapes(), modifier = Modifier.pressScale()) {
                         Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Câmera")
                     }
-                    OutlinedButton(onClick = onGallery, shapes = ButtonDefaults.shapes()) {
+                    OutlinedButton(onClick = onGallery, shapes = ButtonDefaults.shapes(), modifier = Modifier.pressScale()) {
                         Icon(painterResource(R.drawable.ic_gallery), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Galeria")
@@ -284,6 +302,10 @@ private fun PhotoSection(draft: Draft, onCamera: () -> Unit, onGallery: () -> Un
 
     Box {
         PhotoImage(path, Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(28.dp)))
+        // Enquanto o OCR roda, uma varredura passa sobre a foto: dá para ver que está lendo
+        if (draft.ocr == OcrState.Running) {
+            ScanOverlay(Modifier.matchParentSize().clip(RoundedCornerShape(28.dp)))
+        }
         FilledIconButton(
             onClick = onRemovePhoto,
             colors = IconButtonDefaults.filledIconButtonColors(
@@ -298,27 +320,45 @@ private fun PhotoSection(draft: Draft, onCamera: () -> Unit, onGallery: () -> Un
     Spacer(Modifier.height(12.dp))
     Segment(0, 1, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {
         Column {
-            when (val s = draft.ocr) {
-                OcrState.Running -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    LoadingIndicator(Modifier.size(40.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text("Lendo o rótulo…", style = MaterialTheme.typography.bodyLarge)
+            // Cada estado entra com um leve "pop" (mola do tema): carregando → resultado fica evidente
+            val motion = MaterialTheme.motionScheme
+            AnimatedContent(
+                targetState = draft.ocr,
+                transitionSpec = {
+                    (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.92f)) togetherWith
+                        fadeOut(motion.fastEffectsSpec())
+                },
+                label = "ocr",
+            ) { s ->
+                when (s) {
+                    OcrState.Running -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        PulsoDeLeitura()
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("Lendo o rótulo…", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Tudo fica no seu celular.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    is OcrState.Done -> Text(
+                        if (s.found > 0) {
+                            "Encontrei ${s.found} ${if (s.found == 1) "valor" else "valores"}. Os campos destacados vieram da foto: confira com o rótulo."
+                        } else {
+                            "Não achei valores na foto. Tente outra mais próxima e reta da tabela, ou digite abaixo."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (s.found > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                    )
+                    is OcrState.Failed -> Text(
+                        "Não consegui ler a foto: ${s.message}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    OcrState.None -> {}
                 }
-                is OcrState.Done -> Text(
-                    if (s.found > 0) {
-                        "Encontrei ${s.found} ${if (s.found == 1) "valor" else "valores"}. Os campos destacados vieram da foto: confira com o rótulo."
-                    } else {
-                        "Não achei valores na foto. Tente outra mais próxima e reta da tabela, ou digite abaixo."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (s.found > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                )
-                is OcrState.Failed -> Text(
-                    "Não consegui ler a foto: ${s.message}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                OcrState.None -> {}
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onCamera, shapes = ButtonDefaults.shapes()) { Text("Nova foto") }
@@ -330,6 +370,60 @@ private fun PhotoSection(draft: Draft, onCamera: () -> Unit, onGallery: () -> Un
                     if (aberto) OcrTextDialog(draft.ocrText) { aberto = false }
                 }
             }
+        }
+    }
+}
+
+/** Escurece a foto e passa uma faixa de crema de cima a baixo, ida e volta, enquanto o OCR lê. */
+@Composable
+private fun ScanOverlay(modifier: Modifier) {
+    val reduzido = LocalMovimentoReduzido.current
+    // Movimento reduzido: só o véu escuro fixo; sem varredura
+    val pos = if (reduzido) 0.5f else rememberInfiniteTransition(label = "varredura").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pos",
+    ).value
+    Canvas(modifier) {
+        drawRect(Color.Black.copy(alpha = 0.30f))
+        if (!reduzido) {
+            val y = size.height * pos
+            val faixa = 64.dp.toPx()
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Brand.crema.copy(alpha = 0.40f)),
+                    startY = y - faixa,
+                    endY = y,
+                ),
+                topLeft = Offset(0f, y - faixa),
+                size = Size(size.width, faixa),
+            )
+            drawLine(Brand.crema, Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
+        }
+    }
+}
+
+/** Câmera com um anel que pulsa: o estado "lendo" do botão de fotografar. Parado se o movimento for reduzido. */
+@Composable
+private fun PulsoDeLeitura() {
+    val reduzido = LocalMovimentoReduzido.current
+    val cor = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        if (reduzido) {
+            Icon(painterResource(R.drawable.ic_camera), null, tint = cor, modifier = Modifier.size(24.dp))
+        } else {
+            val onda by rememberInfiniteTransition(label = "pulso").animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(1200, easing = LinearOutSlowInEasing), RepeatMode.Restart),
+                label = "onda",
+            )
+            Canvas(Modifier.fillMaxSize()) {
+                val base = 14.dp.toPx()
+                drawCircle(cor.copy(alpha = 0.45f * (1f - onda)), radius = base + (size.minDimension / 2 - base) * onda)
+            }
+            LoadingIndicator(Modifier.size(40.dp))
         }
     }
 }

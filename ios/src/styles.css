@@ -25,6 +25,16 @@
   --bad-soft: rgba(240, 100, 74, 0.16);
   --rounded: ui-rounded, 'SF Pro Rounded', -apple-system, system-ui, sans-serif;
 
+  /* Motion: mesmos valores do Android (Motion.kt). Tabela no DESIGN.md, seção Motion. */
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);   /* números, rota, barras: arranque rápido, chegada macia */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);  /* ease-out-back: o ponto "salta" e assenta, o toque volta com mola */
+  --ease-spring-soft: cubic-bezier(0.22, 1.2, 0.36, 1); /* entrada de conteúdo: quique mínimo */
+  --dur-press: 120ms;
+  --dur-fade: 300ms;
+  --dur-enter: 520ms;
+  --dur-count: 900ms;
+  --stagger: 65ms;
+
   --f7-theme-color: var(--copper);
   --f7-page-bg-color: var(--ground);
   --f7-list-strong-bg-color: var(--card);
@@ -360,6 +370,112 @@ input, textarea { caret-color: var(--copper); }
 .block-footer.error { color: var(--bad); }
 .list-button i { margin-right: 8px; font-size: 20px; vertical-align: -4px; }
 
+/* ---------- Motion ---------- */
+
+/* Entrada escalonada: o atraso de cada item vem inline (animationDelay), calculado em ui/motion.tsx.
+   fill-mode backwards: antes do atraso o item fica invisível, depois volta ao estilo normal sem
+   segurar transform (o FLIP da Home e o :active continuam livres). */
+@keyframes rise-move { from { transform: translateY(16px); } }
+@keyframes rise-fade { from { opacity: 0; } }
+.rise {
+  animation:
+    rise-move var(--dur-enter) var(--ease-spring-soft) backwards,
+    rise-fade 320ms ease-out backwards;
+}
+
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes pop-in { from { transform: scale(0); } }
+
+/* Gráfico: a zona aparece, os pontos saltam para dentro (os atrasos vêm do Chart.tsx) */
+@keyframes zone-in { from { opacity: 0; transform: scale(0.94); } }
+@keyframes dot-pop {
+  0% { opacity: 0; transform: scale(0); }
+  45% { opacity: 1; }
+  100% { transform: scale(1); }
+}
+.chart-ok, .chart-zone {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: zone-in 260ms var(--ease-out-quart) backwards;
+}
+.chart-zone { animation-delay: 60ms; }
+.chart-zone-label { animation: fade-in var(--dur-fade) ease-out 200ms backwards; }
+.chart-pop {
+  transform-origin: 0 0;
+  animation: dot-pop var(--dur-enter) var(--ease-spring) backwards;
+}
+/* O ponto desliza quando a água muda de lugar (edição, prévia do formulário enquanto se digita) */
+.chart-point { transition: opacity 0.3s, transform 600ms var(--ease-out-quart); }
+/* Rota e parceira: entram quando os pontos já assentaram (650ms, igual ao Android) */
+.chart-fade { animation: fade-in var(--dur-fade) ease-out 650ms backwards; }
+
+/* Parâmetros: as faixas crescem do centro e o ponto desliza da esquerda até o valor */
+@keyframes grow-x { from { transform: scaleX(0); opacity: 0; } }
+@keyframes dot-slide { from { left: 7px; opacity: 0; } 30% { opacity: 1; } }
+.range-ok, .range-ideal { transform-origin: center; animation: grow-x 600ms var(--ease-out-quart) backwards; }
+.range-dot { animation: dot-slide 760ms var(--ease-out-quart) backwards; }
+
+/* Correção: a fatia desta água cresce até o % e empurra a outra para o lado */
+@keyframes mix-grow { from { flex-grow: 0; } }
+.mix-bar span.mix-a { animation: mix-grow 800ms var(--ease-out-quart) backwards; }
+
+/* Toque: afunda um pouco e volta com mola. .active-state é a classe do Framework7 (sem o atraso do :active do iOS) */
+.button, .navbar.espresso .link, .scan-remove {
+  transition: transform 260ms var(--ease-spring), background-color 100ms, opacity 100ms;
+}
+.button.active-state, .button:active,
+.navbar.espresso .link.active-state,
+.scan-remove:active { transform: scale(0.97); transition-duration: var(--dur-press), 100ms, 100ms; }
+.navbar.espresso .link.active-state { transform: scale(0.9); }
+.button i { transition: transform 260ms var(--ease-spring); }
+.button.active-state i, .button:active i { transform: scale(0.82); }
+/* Na linha da lista a nota afunda; a linha em si segue o realce nativo do iOS */
+.score-tile { transition: transform 260ms var(--ease-spring); }
+.waters a.item-link.active-state .score-tile { transform: scale(0.9); transition-duration: var(--dur-press); }
+
+/* Leitura do rótulo: uma faixa de crema varre a foto, o estado pisca e o resultado salta */
+@keyframes sweep { from { transform: translateY(-50%); } to { transform: translateY(350%); } }
+@keyframes blink { 0%, 60%, 100% { opacity: 0.2; } 30% { opacity: 1; } }
+.scan-photo img { transition: filter var(--dur-fade); }
+.scan.reading .scan-photo img { filter: brightness(0.7); }
+/* Faixa de crema, ida e volta em 1500ms, como a ScanOverlay do Android (EditScreen.kt). Crema porque
+   é o retorno do toque em "Câmera/Fotos"; nunca azul-petróleo, que é só a zona ideal. */
+.scan-sweep { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.scan-sweep::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 24%;
+  background: linear-gradient(180deg, transparent 0%, rgba(233, 185, 143, 0.5) 50%, transparent 100%);
+  animation: sweep 1500ms cubic-bezier(0.4, 0, 0.2, 1) infinite alternate;
+}
+.dots i { font-style: normal; animation: blink 1.2s infinite; }
+.dots i:nth-child(2) { animation-delay: 0.2s; }
+.dots i:nth-child(3) { animation-delay: 0.4s; }
+.ocr-status {
+  animation:
+    rise-move 420ms var(--ease-out-quart) backwards,
+    rise-fade 260ms ease-out backwards;
+}
+.ocr-status.ok i, .ocr-status.warn i { animation: pop-in 520ms var(--ease-spring) 90ms backwards; }
+/* Cada campo lido acende em sequência (atraso inline) */
+@keyframes ocr-wash { from { background-color: transparent; } }
+.values .from-ocr { animation: ocr-wash 700ms var(--ease-out-quart) backwards; }
+
+/* Movimento reduzido: tudo no estado final, sem escalonar. O Framework7 já recebe animate=false
+   (ui/motion.tsx), então páginas, folhas e action sheets também aparecem direto. O spinner do
+   Preloader segue girando: é indicador de progresso, não decoração. */
 @media (prefers-reduced-motion: reduce) {
+  .rise, .chart-ok, .chart-zone, .chart-zone-label, .chart-pop, .chart-fade,
+  .range-ok, .range-ideal, .range-dot, .mix-bar span.mix-a,
+  .ocr-status, .ocr-status i, .values .from-ocr, .dots i { animation: none; }
+  .chart-point, .button, .button i, .navbar.espresso .link, .scan-remove, .score-tile,
+  .scan-photo img, .navbar.espresso .title { transition: none; }
+  .button.active-state, .button:active, .navbar.espresso .link.active-state, .scan-remove:active,
+  .button.active-state i, .button:active i, .waters a.item-link.active-state .score-tile { transform: none; }
+  .scan-sweep { display: none; }
+  .scan.reading .scan-photo img { filter: none; }
   .waters li.changed > .item-link, .waters li.changed > .item-content { animation: none; background: rgba(184, 95, 39, 0.12); }
 }

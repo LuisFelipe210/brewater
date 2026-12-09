@@ -11,11 +11,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import com.aguaprocafe.app.ui.LocalMovimentoReduzido
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
@@ -65,14 +70,38 @@ private fun App(vm: AppViewModel = viewModel()) {
 
     BackHandler(enabled = vm.stack.size > 1) { vm.back() }
 
-    // Avançar desliza para a esquerda, voltar para a direita, com as molas do Material Expressive.
+    // Transições com as molas do Material Expressive (posição/escala: spatial; opacidade: effects):
+    //  - Home → Resultado: a tela nova "cresce" do centro (escala 0,92 → 1) e a antiga recua um pouco;
+    //    voltar faz o caminho inverso, com o Resultado encolhendo por cima da Home.
+    //  - Para Editar: sobe como folha, de baixo; ao sair (salvar/voltar) desce por cima, revelando
+    //    a tela de trás, que já estava no lugar.
+    // Com movimento reduzido do sistema, a troca é seca (sem animar).
     val motion = MaterialTheme.motionScheme
+    val reduzido = LocalMovimentoReduzido.current
     AnimatedContent(
         targetState = vm.stack,
         transitionSpec = {
-            val dir = if (targetState.size >= initialState.size) 1 else -1
-            (slideInHorizontally(motion.defaultSpatialSpec()) { w -> dir * w / 5 } + fadeIn(motion.defaultEffectsSpec())) togetherWith
-                (slideOutHorizontally(motion.defaultSpatialSpec()) { w -> -dir * w / 5 } + fadeOut(motion.fastEffectsSpec()))
+            if (reduzido) return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
+            val de = initialState.last()
+            val para = targetState.last()
+            val avancando = targetState.size > initialState.size
+            when {
+                para is Screen.Edit ->
+                    (slideInVertically(motion.defaultSpatialSpec()) { h -> h / 6 } + fadeIn(motion.defaultEffectsSpec())) togetherWith
+                        (scaleOut(motion.defaultSpatialSpec(), targetScale = 0.96f) + fadeOut(motion.fastEffectsSpec()))
+                de is Screen.Edit ->
+                    (scaleIn(motion.defaultSpatialSpec(), initialScale = 0.96f) + fadeIn(motion.defaultEffectsSpec())) togetherWith
+                        (slideOutVertically(motion.defaultSpatialSpec()) { h -> h / 6 } + fadeOut(motion.fastEffectsSpec()))
+                avancando ->
+                    (scaleIn(motion.defaultSpatialSpec(), initialScale = 0.92f) + fadeIn(motion.defaultEffectsSpec())) togetherWith
+                        (scaleOut(motion.defaultSpatialSpec(), targetScale = 0.96f) + fadeOut(motion.fastEffectsSpec()))
+                else ->
+                    (scaleIn(motion.defaultSpatialSpec(), initialScale = 0.96f) + fadeIn(motion.defaultEffectsSpec())) togetherWith
+                        (scaleOut(motion.defaultSpatialSpec(), targetScale = 0.92f) + fadeOut(motion.fastEffectsSpec()))
+            }.apply {
+                // Quem está mais fundo na pilha fica por cima ao entrar; ao sair, a tela que sai fica por cima
+                targetContentZIndex = if (avancando && de !is Screen.Edit) 1f else -1f
+            }
         },
         contentKey = { it.last() },
         label = "tela",

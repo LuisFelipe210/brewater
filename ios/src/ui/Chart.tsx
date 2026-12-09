@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { PARAMS, type Verdict } from '../domain/evaluator'
 import { VERDICT } from './common'
+import { reduzido } from './motion'
 
 /*
  * O gráfico de água da SCA: dureza (GH) no eixo x, alcalinidade (KH) no y, ambos em mg/L de
@@ -37,6 +38,14 @@ const MAX_KH = 120
 /** Raio de toque em unidades do gráfico: dá ~44pt na largura do iPhone */
 const TOQUE = 24
 
+/* Entrada, iguais às do Android (WaterChart.kt): a zona aparece, depois os pontos saltam em sequência */
+const ENTRADA_ZONA_MS = 260
+const PASSO_PONTO_MS = 45
+const MAX_ESCALONADOS = 12
+/** A rota espera os pontos assentarem: 650ms, como no Android */
+const ROTA_ATRASO_MS = 650
+const ROTA_MS = 1100
+
 export function Chart(props: {
   points: ChartPoint[]
   focus?: string
@@ -59,11 +68,12 @@ export function Chart(props: {
   const [t, setT] = useState(0)
   useEffect(() => {
     if (!route) return
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setT(1)
+    if (reduzido()) return setT(1)
+    setT(0)
     let raf = 0
-    const start = performance.now() + 350
+    const start = performance.now() + ROTA_ATRASO_MS
     const tick = (now: number) => {
-      const k = Math.min(Math.max((now - start) / 1100, 0), 1)
+      const k = Math.min(Math.max((now - start) / ROTA_MS, 0), 1)
       setT(1 - (1 - k) ** 4)
       if (k < 1) raf = requestAnimationFrame(tick)
     }
@@ -141,12 +151,12 @@ export function Chart(props: {
       <text className="chart-axis-label" x={pad.l} y={pad.t - 9}>KH · alcalinidade</text>
 
       {f && route && (
-        <g className="chart-route">
+        <g className="chart-route chart-fade">
           {route.via && (
-            <>
+            <g className="chart-fade">
               <line x1={x(f.gh)} y1={y(f.kh)} x2={x(route.via.gh)} y2={y(route.via.kh)} className="chart-route-ghost" />
               <circle cx={x(route.via.gh)} cy={y(route.via.kh)} r="5" className="chart-via" />
-            </>
+            </g>
           )}
           <line
             x1={x(f.gh)} y1={y(f.kh)}
@@ -161,21 +171,29 @@ export function Chart(props: {
         </g>
       )}
 
-      {points.map((p) => {
+      {points.map((p, i) => {
         const on = p.id === focus
         const dim = focus && !on
         return (
-          <g key={p.id} className={`chart-point${dim ? ' dim' : ''}`}>
-            {on && <circle cx={x(p.gh)} cy={y(p.kh)} r="13" className="chart-halo" style={{ stroke: VERDICT[p.verdict].solid }} />}
-            <circle
-              cx={x(p.gh)} cy={y(p.kh)} r={on ? 8 : 6.5}
-              className={`chart-dot${fora(p) ? ' off' : ''}`}
-              style={{ fill: VERDICT[p.verdict].solid }}
-            />
-            {/* Com a rota desenhada, o "fora da escala" brigaria com ela; a legenda abaixo já traz os valores */}
-            {fora(p) && !compact && !route && (
-              <text className="chart-off" x={x(p.gh) - 11} y={y(p.kh) + 18} textAnchor="end">fora da escala</text>
-            )}
+          // O grupo de fora desliza (transition em transform) quando a água muda de lugar; o de dentro
+          // faz a entrada com quique uma vez, na montagem. Os círculos ficam na origem (0,0).
+          <g
+            key={p.id}
+            className={`chart-point${dim ? ' dim' : ''}`}
+            style={{ transform: `translate(${x(p.gh)}px, ${y(p.kh)}px)` }}
+          >
+            <g className="chart-pop" style={{ animationDelay: `${ENTRADA_ZONA_MS + Math.min(i, MAX_ESCALONADOS - 1) * PASSO_PONTO_MS}ms` }}>
+              {on && <circle r="13" className="chart-halo" style={{ stroke: VERDICT[p.verdict].solid }} />}
+              <circle
+                r={on ? 8 : 6.5}
+                className={`chart-dot${fora(p) ? ' off' : ''}`}
+                style={{ fill: VERDICT[p.verdict].solid }}
+              />
+              {/* Com a rota desenhada, o "fora da escala" brigaria com ela; a legenda abaixo já traz os valores */}
+              {fora(p) && !compact && !route && (
+                <text className="chart-off" x={-11} y={18} textAnchor="end">fora da escala</text>
+              )}
+            </g>
           </g>
         )
       })}

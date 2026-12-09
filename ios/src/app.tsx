@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { load, useApp } from './state'
 import { Editor } from './ui/Editor'
 import { Home } from './ui/Home'
+import { ANIMATE } from './ui/motion'
 import { Result } from './ui/Result'
 
 const routes = [
@@ -19,7 +20,8 @@ export function Brewater() {
 
   return (
     <App theme="ios" darkMode="auto" colors={{ primary: '#B85F27' }} routes={routes} touch={{ tapHold: false }}>
-      <View main url="/" iosSwipeBack browserHistory={false} />
+      {/* Push, swipe-back e sheets são as transições nativas do Framework7; com movimento reduzido ficam instantâneas */}
+      <View main url="/" iosSwipeBack browserHistory={false} animate={ANIMATE} />
       {editing && <Editor key={editing.original?.id ?? `nova-${Date.now()}`} editing={editing} />}
     </App>
   )

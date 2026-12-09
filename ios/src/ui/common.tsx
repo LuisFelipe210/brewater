@@ -27,17 +27,21 @@ export function ScoreTile({ score, verdict }: { score: number | null; verdict: V
 }
 
 /** Faixa do parâmetro: aceitável, ideal e o valor da água, numa régua de linha fina. */
-export function RangeBar({ param, value, status }: { param: Param; value: number; status: Status }) {
+export function RangeBar({ param, value, status, delay = 0 }: { param: Param; value: number; status: Status; delay?: number }) {
   const f = param.faixa
   const min = param.key === 'PH' ? Math.min(4, value) : 0
   const max = Math.max(f.okMax * 1.3, value * 1.08)
   const x = (v: number) => Math.min(Math.max((v - min) / (max - min), 0), 1) * 100
   return (
+    // As faixas crescem do centro e o ponto desliza da esquerda até o valor (animações em styles.css)
     <div className="range" aria-hidden="true">
       <div className="range-track" />
-      <div className="range-ok" style={{ left: `${x(f.okMin)}%`, width: `${x(f.okMax) - x(f.okMin)}%` }} />
-      <div className="range-ideal" style={{ left: `${x(f.idealMin)}%`, width: `${x(f.idealMax) - x(f.idealMin)}%` }} />
-      <div className={`range-dot ${STATUS_CLS[status]}`} style={{ left: `clamp(7px, ${x(value)}%, calc(100% - 7px))` }} />
+      <div className="range-ok" style={{ left: `${x(f.okMin)}%`, width: `${x(f.okMax) - x(f.okMin)}%`, animationDelay: `${delay}ms` }} />
+      <div className="range-ideal" style={{ left: `${x(f.idealMin)}%`, width: `${x(f.idealMax) - x(f.idealMin)}%`, animationDelay: `${delay + 80}ms` }} />
+      <div
+        className={`range-dot ${STATUS_CLS[status]}`}
+        style={{ left: `clamp(7px, ${x(value)}%, calc(100% - 7px))`, animationDelay: `${delay + 160}ms` }}
+      />
     </div>
   )
 }

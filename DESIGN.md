@@ -116,6 +116,23 @@ spacing:
   lg: "14px"
   inset: "16px"
   slab-bottom: "18px"
+motion:
+  ease-out-quart: "cubic-bezier(0.25, 1, 0.5, 1)"
+  ease-spring: "cubic-bezier(0.34, 1.56, 0.64, 1)"
+  ease-spring-soft: "cubic-bezier(0.22, 1.2, 0.36, 1)"
+  duration-press: "120ms"
+  duration-fade: "300ms"
+  duration-enter: "520ms"
+  duration-count: "900ms"
+  duration-route: "1100ms"
+  delay-route: "650ms"
+  stagger: "65ms"
+  stagger-list: "55ms"
+  stagger-cap: "900ms"
+  chart-zone-in: "260ms"
+  chart-dot-step: "45ms"
+  chart-dot-duration: "520ms"
+  press-scale: 0.97
 components:
   button-primary:
     backgroundColor: "{colors.copper}"
@@ -335,11 +352,69 @@ The SCA water chart drawn on espresso. Axes are GH (hardness) on x and KH (alkal
 - **Compact variant:** 136 units tall with no numbered ticks, used inside the editor preview card.
 
 ### Motion
-- **Route slide:** after a 350ms delay, the target slides along the route over 1100ms with an ease-out-quart curve, and its verdict color fades in as it arrives. It plays once per route.
+The full vocabulary, shared with Android, is in the **Motion** section below. Component-level notes:
+- **Route slide:** after a 650ms delay (once the dots have landed), the target slides along the route over 1100ms with ease-out-quart, and its verdict color fades in as it arrives. It plays once per route.
 - **Reorder:** when an edit changes the ranking, rows FLIP from their old position over 520ms with `cubic-bezier(0.16, 1, 0.3, 1)`.
 - **Changed row:** the edited row holds a copper 16% wash for 55% of 2.6s, then fades out.
-- **Small transitions:** dot dimming 0.3s, navbar title 0.2s. Everything else is Framework7's native page, sheet and action transitions.
-- **Reduced motion:** the route jumps straight to its end, FLIP is skipped, and the changed row shows a static copper 12% wash.
+- **Small transitions:** dot dimming 0.3s, navbar title 0.2s. Page, sheet and action transitions stay Framework7's native ones.
+- **Reduced motion:** see the Motion section. Short version: every animation shows its end state.
+
+## Motion
+
+**Creative intent: "Water finding its level."** Things arrive, settle and stay still. Motion explains (where a water sits, how much a fix moves it, which number is the verdict), it never decorates, and it is always over in about a second. Both fronts share the same timings, the same order of arrival and the same reduced-motion rule. They differ only in the primitive: Android uses Compose springs, iPhone uses CSS curves (and `requestAnimationFrame` for numbers).
+
+### Tokens
+
+| Token | Value | Android (`ui/Motion.kt`) | iPhone (`ios/src/styles.css`, `ui/motion.tsx`) |
+|---|---|---|---|
+| `ease-out-quart` | `cubic-bezier(0.25, 1, 0.5, 1)` | `EaseOutQuart` | `--ease-out-quart`; `easeOutQuart()` for rAF |
+| spring (spatial) | lands with a small overshoot and settles; dots use ease-out-back | `MotionScheme.expressive` spatial spring; `easeOutBack()` for the dots | `--ease-spring` = ease-out-back `cubic-bezier(0.34, 1.56, 0.64, 1)` |
+| spring (content) | barely overshoots | spatial spring on translation | `--ease-spring-soft` `cubic-bezier(0.22, 1.2, 0.36, 1)` |
+| `duration-press` | 120ms in, ~260ms spring back | `fastSpatialSpec` | `--dur-press`, 260ms return |
+| `duration-fade` | 300ms | effects spring | `--dur-fade` |
+| `duration-enter` | 520ms | spatial spring | `--dur-enter` |
+| `duration-count` | 900ms, starts after 150ms on Android, after the page lands on iPhone | `CONTAGEM_NOTA_MS` | `CONTAGEM_MS`, `useCountUp` |
+| route slide | 1100ms after 650ms | `WaterChart.kt` | `ROTA_MS`, `ROTA_ATRASO_MS` in `Chart.tsx` |
+| stagger | 65ms per item, capped at 900ms total | `PASSO_ESCALONADO_MS`, `TETO_ESCALONADO_MS` | `PASSO_MS`, `TETO_MS`, `rise()` |
+| list stagger (Home) | 55ms per row, first 8 rows | `atrasoDaOrdem(…, 55)` | `PASSO_LISTA_MS` in `Home.tsx` |
+| press scale | 0.97 | `pressScale()` | `.button.active-state` |
+
+Rules for choosing a curve: **position, scale and entry use springs** (they land and settle); **numbers, routes and bars use ease-out-quart** (they must not overshoot, because a score that passes 82 and comes back reads as wrong); **opacity and color use plain fades** with no overshoot.
+
+### What animates where
+
+| Moment | Android | iPhone |
+|---|---|---|
+| Score on Result | counts 0 → score, 900ms, ease-out-quart | same, via rAF (`CountUp`); screen readers get only the final number |
+| Chart, first draw | the ideal zone fades in (260ms), then dots pop in one by one (45ms apart, 520ms each, ease-out-back, max 12 staggered) | same: `zone-in` then `dot-pop` on `.chart-pop` |
+| Chart, a water moves | dot glides with the spatial spring | dot glides with a 600ms ease-out-quart `transform` transition (editor preview while typing) |
+| Fix route | line and target slide 1100ms after 650ms; ghost line and partner dot fade in with it | same |
+| Fix bar (dilution / blend) | grows to the dilution % over 900ms; the "before → after" score counts | this water's slice grows to the % and pushes the other aside over 800ms; the "after" score counts |
+| Parameter rows | staggered entry; range segments grow | staggered entry; ideal/acceptable bands grow from center and the value dot slides from the left |
+| Result entry order | verdict (title, score, description), chart, then the sections in reading order | same, starting after the page push (160ms) |
+| Home list | rows rise 55ms apart, once per app launch; a water added later enters at once | same (`entradaHome` map in `Home.tsx`) |
+| Empty state | icon, title, text, three buttons rise in sequence | title, text, three buttons rise in sequence |
+| Press | cards and buttons sink to 0.97 and spring back | buttons, bar links and the photo-remove button sink to 0.97 (bar links 0.9); in a list row only the score tile sinks to 0.9, the row keeps iOS's native highlight |
+| Label reading (OCR) | the photo is veiled and a crema band sweeps it up and down, 1500ms, `ScanOverlay` | the photo is dimmed and the same crema band sweeps it, 1500ms alternate; "Lendo o rótulo" blinks its dots; on finish the status rises, its icon pops, and each filled field lights up 45ms apart |
+| Screen changes | `slideInVertically` + fade with the theme springs (`MainActivity.kt`) | Framework7's native push, swipe-back, `push` popups and action sheets, untouched |
+
+The OCR sweep and the blinking dots are the only looping animations, and they run only while the app is waiting for the OCR.
+
+Color in motion obeys the color rules: the sweep is crema because it answers the tap on Câmera/Fotos; teal never moves (it is only the ideal zone); copper appears only on taps and the fix route.
+
+### Reduced motion
+
+One rule for both fronts: **show the end state, immediately**.
+- Android: `LocalMovimentoReduzido` (system animator scale = 0) turns every stagger delay, screen transition and loop into a snap; the OCR sweep becomes a fixed veil.
+- iPhone: `@media (prefers-reduced-motion: reduce)` removes every `animation` and `transition` and the press scale; `reduzido()` makes counters jump to the final number and the route to its end; `animate={false}` goes to the Framework7 view, popups and action sheets so pages and sheets appear without sliding; the OCR sweep is hidden and only the status text stays.
+- Kept on purpose: the Framework7 Preloader spinner, because it is a progress indicator, not decoration.
+
+### Named Rules
+**The Same Clock Rule.** A new animation takes its duration and curve from the token table. If it needs a new number, add the token here first and use it on both fronts.
+
+**The Nothing Overshoots Data Rule.** Springs and ease-out-back are for things that have a position (dots, rows, icons). Anything that shows a value (score, %, route, bars) uses ease-out-quart.
+
+**The Once Rule.** Entrances play once per screen opening (and the Home list once per app launch). Scrolling, re-rendering or returning from another screen never replays them.
 
 ## Do's and Don'ts
 
@@ -351,6 +426,7 @@ The SCA water chart drawn on espresso. Axes are GH (hardness) on x and KH (alkal
 - **Do** set every number in tabular figures, and scores and values in SF Rounded heavy.
 - **Do** use native Framework7 iOS lists, sheets, action sheets and glass bar buttons below the slab.
 - **Do** honor reduced motion by showing the end state of every animation.
+- **Do** take durations and curves from the Motion tokens, the same on Android and iPhone.
 
 ### Don't:
 - **Don't** go back to the Settings-style grouped list with a progress ring to show a score; the chart is the score's place.
@@ -358,3 +434,5 @@ The SCA water chart drawn on espresso. Axes are GH (hardness) on x and KH (alkal
 - **Don't** put a saturated verdict solid as text on a white card; use its ink.
 - **Don't** rescale the chart to fit outliers; pin them at the edge with a dashed stroke.
 - **Don't** give the espresso slab a drop shadow.
+- **Don't** let a number or a route overshoot; springs are for positions only.
+- **Don't** replay entrances on re-render or scroll, and don't loop anything except the OCR waiting state.

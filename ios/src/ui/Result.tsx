@@ -14,6 +14,10 @@ import { openEditor, remove, useApp } from '../state'
 import { getPhoto } from '../store'
 import { Chart, type ChartRoute } from './Chart'
 import { RangeBar, STATUS_CLS, VERDICT } from './common'
+import { ANIMATE, atraso, CountUp, rise } from './motion'
+
+/** Espera a página terminar de entrar (push do Framework7, ~400ms) antes de escalonar o conteúdo */
+const BASE = 160
 
 interface Router { back: () => void; navigate: (url: string) => void }
 
@@ -52,6 +56,13 @@ function ResultPage({ water, e, all, router }: { water: WaterLabel; e: Evaluatio
   }, [melhor, p])
 
   const v = VERDICTS[e.verdict]
+  // Ordem de entrada: veredito (0–3), depois o que vem abaixo, de cima para baixo (contador fresco a cada render)
+  let ordem = 4
+  const prox = () => rise(ordem++, BASE)
+  const seq = (cls = '') => {
+    const r = prox()
+    return { className: `${r.className}${cls ? ` ${cls}` : ''}`, style: r.style }
+  }
 
   // O nome aparece na barra só quando o título grande sai da tela, como no iOS
   const titulo = useRef<HTMLHeadingElement>(null)
@@ -73,10 +84,12 @@ function ResultPage({ water, e, all, router }: { water: WaterLabel; e: Evaluatio
       </Navbar>
 
       <div className="hero result-hero">
-        <h1 className="hero-title" ref={titulo}>{water.brand}</h1>
-        {water.source && <div className="hero-source">{water.source}</div>}
-        <div className="verdict">
-          <div className="verdict-score num" style={{ color: VERDICT[e.verdict].solid }}>{e.score ?? '–'}</div>
+        <h1 className={`hero-title ${rise(0, BASE).className}`} style={rise(0, BASE).style} ref={titulo}>{water.brand}</h1>
+        {water.source && <div className={`hero-source ${rise(1, BASE).className}`} style={rise(1, BASE).style}>{water.source}</div>}
+        <div className={`verdict ${rise(2, BASE).className}`} style={rise(2, BASE).style}>
+          <div className="verdict-score num" style={{ color: VERDICT[e.verdict].solid }}>
+            <CountUp value={e.score} atrasoMs={BASE + 150} />
+          </div>
           <div>
             <div className="verdict-title">{v.title}</div>
             <div className="verdict-desc">{v.description}</div>
@@ -90,7 +103,7 @@ function ResultPage({ water, e, all, router }: { water: WaterLabel; e: Evaluatio
               route={route}
               label={`${water.brand} no gráfico: GH ${fmt(p.gh!, 0)}, KH ${fmt(p.kh!, 0)}`}
             />
-            <p className="hero-caption num">
+            <p className={`hero-caption num ${rise(3, BASE).className}`} style={rise(3, BASE).style}>
               GH {fmt(p.gh!, 0)} · KH {fmt(p.kh!, 0)}
               {route && <><br /><span className="route-caption">{route.label}</span></>}
             </p>
@@ -102,12 +115,12 @@ function ResultPage({ water, e, all, router }: { water: WaterLabel; e: Evaluatio
 
       {(diluicao || mistura || mineralizar) && (
         <>
-          <BlockTitle>Como melhorar</BlockTitle>
+          <BlockTitle {...seq()}>Como melhorar</BlockTitle>
           <List strong inset dividers>
-            {mistura && <MixItem m={mistura} brand={water.brand} antes={e.score ?? mistura.notaAntes} onOpen={(id) => router.navigate(`/agua/${id}/`)} />}
-            {diluicao && <MixItem m={diluicao} brand={water.brand} antes={e.score ?? diluicao.notaAntes} />}
+            {mistura && <MixItem m={mistura} brand={water.brand} antes={e.score ?? mistura.notaAntes} delay={atraso(ordem++, BASE)} onOpen={(id) => router.navigate(`/agua/${id}/`)} />}
+            {diluicao && <MixItem m={diluicao} brand={water.brand} antes={e.score ?? diluicao.notaAntes} delay={atraso(ordem++, BASE)} />}
             {mineralizar && (
-              <ListItem title="Falta mineral" text="Diluir não resolve: ela já é leve demais. Misture com uma água mais mineralizada (cadastre outras marcas que eu calculo a proporção) ou use concentrado de minerais para café." />
+              <ListItem {...seq()} title="Falta mineral" text="Diluir não resolve: ela já é leve demais. Misture com uma água mais mineralizada (cadastre outras marcas que eu calculo a proporção) ou use concentrado de minerais para café." />
             )}
           </List>
         </>
@@ -115,24 +128,24 @@ function ResultPage({ water, e, all, router }: { water: WaterLabel; e: Evaluatio
 
       {e.results.length > 0 && (
         <>
-          <BlockTitle>Parâmetros</BlockTitle>
+          <BlockTitle {...seq()}>Parâmetros</BlockTitle>
           <List strong inset dividers className="params">
-            {e.results.map((r) => <ParamItem key={r.param.key} r={r} e={e} />)}
+            {e.results.map((r) => <ParamItem key={r.param.key} r={r} e={e} delay={atraso(ordem++, BASE)} />)}
           </List>
         </>
       )}
 
       {e.notes.length > 0 && (
         <>
-          <BlockTitle>Observações</BlockTitle>
+          <BlockTitle {...seq()}>Observações</BlockTitle>
           <List strong inset dividers className="notes">
-            {e.notes.map((n) => <ListItem key={n} text={n} />)}
+            {e.notes.map((n) => <ListItem key={n} {...seq()} text={n} />)}
           </List>
         </>
       )}
 
-      <BlockTitle>Dados do rótulo</BlockTitle>
-      <List strong inset dividers>
+      <BlockTitle {...seq()}>Dados do rótulo</BlockTitle>
+      <List strong inset dividers {...seq()}>
         {photo && (
           <li className="label-photo">
             <img src={photo} alt="Foto do rótulo" />
@@ -145,7 +158,7 @@ function ResultPage({ water, e, all, router }: { water: WaterLabel; e: Evaluatio
         {water.notes && <ListItem header="Anotações" title={water.notes} className="multiline" />}
       </List>
 
-      <List strong inset accordionList>
+      <List strong inset accordionList {...seq()}>
         <ListItem accordionItem title="Como a nota é calculada">
           <AccordionContent>
             <Block className="criteria">
@@ -163,11 +176,11 @@ function ResultPage({ water, e, all, router }: { water: WaterLabel; e: Evaluatio
         </ListItem>
       </List>
 
-      <List strong inset>
+      <List strong inset {...seq()}>
         <ListButton color="red" onClick={() => setConfirm(true)}>Excluir água</ListButton>
       </List>
 
-      <Actions opened={confirm} onActionsClosed={() => setConfirm(false)}>
+      <Actions animate={ANIMATE} opened={confirm} onActionsClosed={() => setConfirm(false)}>
         <ActionsGroup>
           <ActionsLabel>Apaga {water.brand} e a foto do rótulo deste iPhone.</ActionsLabel>
           <ActionsButton color="red" onClick={() => { router.back(); setTimeout(() => remove(water.id), 450) }}>
@@ -190,20 +203,22 @@ function rotulo(m: Mistura, antes: number) {
 }
 
 /** antes: a nota do topo (a das misturas ignora o pH, que não se mistura de forma linear) */
-function MixItem({ m, brand, antes, onOpen }: { m: Mistura; brand: string; antes: number; onOpen?: (id: string) => void }) {
+function MixItem({ m, brand, antes, delay, onOpen }: { m: Mistura; brand: string; antes: number; delay: number; onOpen?: (id: string) => void }) {
   const pct = percentual(m)
   const outra = m.parceira?.brand ?? 'água destilada ou de osmose'
   return (
     <ListItem
       link={m.parceira && onOpen ? '#' : undefined}
       onClick={m.parceira && onOpen ? () => onOpen(m.parceira!.id) : undefined}
-      className="mix"
+      className="mix rise"
+      style={{ animationDelay: `${delay}ms` }}
     >
       <div slot="title">{m.parceira ? `Misturar com ${m.parceira.brand}` : 'Diluir'}</div>
-      <div slot="after" className="mix-score num">{antes} → <b>{m.nota}</b></div>
+      <div slot="after" className="mix-score num">{antes} → <b><CountUp value={m.nota} atrasoMs={delay + 300} /></b></div>
       <div slot="footer" className="mix-body">
+        {/* A fatia desta água cresce até o % da correção; a outra ocupa o resto (keyframes mix-grow) */}
         <div className="mix-bar">
-          <span style={{ flex: pct }} className="mix-a" />
+          <span style={{ flex: pct, animationDelay: `${delay + 250}ms` }} className="mix-a" />
           <span style={{ flex: 100 - pct }} className={`mix-b${m.parceira ? '' : ' destilada'}`} />
         </div>
         <div className="mix-legend num">
@@ -219,7 +234,7 @@ function MixItem({ m, brand, antes, onOpen }: { m: Mistura; brand: string; antes
 MixItem.displayName = 'f7-list-item-mix'
 ParamItem.displayName = 'f7-list-item-param'
 
-function ParamItem({ r, e }: { r: ParamResult; e: Evaluation }) {
+function ParamItem({ r, e, delay }: { r: ParamResult; e: Evaluation; delay: number }) {
   const p = e.profile
   const origem =
     r.param.key === 'DUREZA' ? p.ghOrigem
@@ -227,7 +242,7 @@ function ParamItem({ r, e }: { r: ParamResult; e: Evaluation }) {
         : r.param.key === 'TDS' && p.tdsSource && p.tdsSource !== 'MEDIDO' ? TDS_SOURCE[p.tdsSource]
           : null
   return (
-    <li className="param">
+    <li className="param rise" style={{ animationDelay: `${delay}ms` }}>
       <div className="param-top">
         <span className="param-name">{r.param.title}</span>
         <span className="param-value num">
@@ -236,7 +251,7 @@ function ParamItem({ r, e }: { r: ParamResult; e: Evaluation }) {
         </span>
       </div>
       {origem && <div className="param-origin num">{origem}</div>}
-      <RangeBar param={r.param} value={r.value} status={r.status} />
+      <RangeBar param={r.param} value={r.value} status={r.status} delay={delay + 150} />
       <div className="param-meta">
         <span className={`pill ${STATUS_CLS[r.status]}`}>{STATUS_LABEL[r.status]}</span>
         <span className="num">{faixaTexto(r.param)}</span>

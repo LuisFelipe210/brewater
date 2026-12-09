@@ -1,5 +1,6 @@
 import { BlockFooter, BlockTitle, Block, Icon, Link, List, ListButton, ListInput, Navbar, NavLeft, NavRight, NavTitle, Page, Popup } from 'framework7-react'
 import { useState } from 'react'
+import { ANIMATE } from './motion'
 
 /** Texto copiado com o Texto ao Vivo do iPhone (Fotos, Câmera ou a própria foto no app). */
 export function Paste(props: { onUse: (t: string) => void; onClose: () => void }) {
@@ -17,7 +18,7 @@ export function Paste(props: { onUse: (t: string) => void; onClose: () => void }
   }
 
   return (
-    <Popup opened={opened} push swipeToClose onPopupClosed={props.onClose} className="paste">
+    <Popup opened={opened} push animate={ANIMATE} swipeToClose onPopupClosed={props.onClose} className="paste">
       <Page>
         <Navbar>
           <NavLeft><Link onClick={() => setOpened(false)}>Cancelar</Link></NavLeft>
