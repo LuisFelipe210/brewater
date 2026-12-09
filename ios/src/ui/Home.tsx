@@ -10,6 +10,24 @@ import { clearChanged, openEditor, ranking, useApp } from '../state'
 import { pickPhoto } from './pick'
 import { Chart } from './Chart'
 import { ScoreTile } from './common'
+import { ANIMATE, atraso, rise } from './motion'
+
+/**
+ * Entrada da lista, como o EntradaHome do Android: cada água anima uma vez por abertura do app. As
+ * que já existiam sobem em escalonado; uma água nova, cadastrada depois, entra na hora, sem herdar atraso.
+ * O atraso fica guardado para a linha não repetir a entrada quando a lista renderiza de novo.
+ */
+const entradaHome = new Map<string, number>()
+const PASSO_LISTA_MS = 55
+const ATRASO_LISTA = 3 // depois do gráfico e da legenda
+function atrasoDaLinha(id: string, i: number, primeiraCarga: boolean) {
+  let a = entradaHome.get(id)
+  if (a == null) {
+    a = primeiraCarga ? atraso(ATRASO_LISTA + Math.min(i, 8), 0, PASSO_LISTA_MS) : 0
+    entradaHome.set(id, a)
+  }
+  return a
+}
 
 export function Home(props: { f7router?: { navigate: (url: string) => void } }) {
   const waters = useApp((s) => s.waters)
@@ -25,6 +43,7 @@ export function Home(props: { f7router?: { navigate: (url: string) => void } }) 
     .map(([w, e]) => ({ id: w.id, gh: e.profile.gh!, kh: e.profile.kh!, verdict: e.verdict }))
   const n = rows.length
   const flip = useFlip(rows.map(([w]) => w.id).join())
+  const primeiraCarga = entradaHome.size === 0
 
   return (
     <Page
@@ -44,7 +63,7 @@ export function Home(props: { f7router?: { navigate: (url: string) => void } }) 
           onSelect={open}
           label={n ? `Gráfico de dureza e alcalinidade com ${points.length} águas` : 'Gráfico vazio com a zona ideal da SCA'}
         />
-        <p className="hero-caption">
+        <p className={`hero-caption ${rise(1).className}`} style={rise(1).style}>
           {n === 0
             ? 'Cada água vira um ponto aqui. Quanto mais perto da faixa azul, melhor para o café.'
             : `${n} ${n === 1 ? 'água' : 'águas'} no gráfico da SCA. Toque num ponto para abrir.`}
@@ -53,27 +72,30 @@ export function Home(props: { f7router?: { navigate: (url: string) => void } }) 
 
       {loaded && n === 0 && (
         <Block className="first">
-          <h2>Qual água vai no seu café?</h2>
-          <p>Fotografe a tabela de composição do rótulo. Eu leio os minerais, dou uma nota e digo como melhorar.</p>
-          <Button large fill round onClick={() => pickPhoto('camera')}>
+          <h2 {...rise(2)}>Qual água vai no seu café?</h2>
+          <p {...rise(3)}>Fotografe a tabela de composição do rótulo. Eu leio os minerais, dou uma nota e digo como melhorar.</p>
+          <Button {...rise(4)} large fill round onClick={() => pickPhoto('camera')}>
             <Icon aria-hidden="true" f7="camera_fill" />Fotografar rótulo
           </Button>
-          <Button large tonal round onClick={() => pickPhoto('library')}>
+          <Button {...rise(5)} large tonal round onClick={() => pickPhoto('library')}>
             <Icon aria-hidden="true" f7="photo" />Escolher foto
           </Button>
-          <Button onClick={() => openEditor({ original: null })}>Digitar os valores</Button>
+          <Button {...rise(6)} onClick={() => openEditor({ original: null })}>Digitar os valores</Button>
         </Block>
       )}
 
       {n > 0 && (
         <div ref={flip}>
         <List strong inset dividers className="waters">
-          {rows.map(([w, e]) => (
+          {rows.map(([w, e], i) => {
+            const a = atrasoDaLinha(w.id, i, primeiraCarga)
+            return (
             <ListItem
               key={w.id}
               link={`/agua/${w.id}/`}
               title={w.brand}
-              className={w.id === changed ? 'changed' : undefined}
+              className={`rise${w.id === changed ? ' changed' : ''}`}
+              style={{ animationDelay: `${a}ms` }}
               data-id={w.id}
             >
               <ScoreTile slot="media" score={e.score} verdict={e.verdict} />
@@ -85,12 +107,13 @@ export function Home(props: { f7router?: { navigate: (url: string) => void } }) 
                 </div>
               )}
             </ListItem>
-          ))}
+            )
+          })}
         </List>
         </div>
       )}
 
-      <Actions opened={adding} onActionsClosed={() => setAdding(false)}>
+      <Actions animate={ANIMATE} opened={adding} onActionsClosed={() => setAdding(false)}>
         <ActionsGroup>
           <ActionsLabel>Fotografe a tabela de composição do rótulo</ActionsLabel>
           <ActionsButton onClick={() => pickPhoto('camera')}>Fotografar rótulo</ActionsButton>

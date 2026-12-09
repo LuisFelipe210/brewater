@@ -3,6 +3,11 @@
 package com.aguaprocafe.app.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -50,15 +55,37 @@ import com.aguaprocafe.app.domain.Status
 import java.io.File
 import kotlin.math.max
 
-/** Nota num anel ondulado (Material 3 Expressive) que enche ao abrir a tela. */
+/** Duração da contagem da nota: arranque rápido, chegada longa (ease-out-quart). */
+const val CONTAGEM_NOTA_MS = 900
+
+/**
+ * Nota num anel ondulado (Material 3 Expressive). O número conta de 0 até a nota e o anel enche
+ * junto, na mesma animação, então os dois sempre dizem o mesmo valor. Se a nota muda com a tela
+ * aberta, conta a partir do valor que estava, não de zero. Com movimento reduzido mostra o fim.
+ */
 @Composable
-fun ScoreDial(score: Int?, color: Color, modifier: Modifier = Modifier, size: Dp = 148.dp) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(score) { progress.animateTo((score ?: 0) / 100f) }
+fun ScoreDial(
+    score: Int?,
+    color: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 148.dp,
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
+    mutedColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    val reduzido = LocalMovimentoReduzido.current
+    val alvo = (score ?: 0).toFloat()
+    val valor = remember { Animatable(if (reduzido) alvo else 0f) }
+    LaunchedEffect(score, reduzido) {
+        if (reduzido) valor.snapTo(alvo) else valor.animateTo(alvo, tween(CONTAGEM_NOTA_MS, delayMillis = 150, easing = EaseOutQuart))
+    }
     val stroke = with(LocalDensity.current) { Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round) }
-    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+    Box(
+        // O número muda a cada quadro: o leitor de tela lê só a nota final
+        modifier.size(size).clearAndSetSemantics { contentDescription = if (score == null) "Sem nota" else "Nota $score de 100" },
+        contentAlignment = Alignment.Center,
+    ) {
         CircularWavyProgressIndicator(
-            progress = { progress.value },
+            progress = { (valor.value / 100f).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxSize(),
             color = color,
             trackColor = color.copy(alpha = 0.18f),
@@ -68,11 +95,11 @@ fun ScoreDial(score: Int?, color: Color, modifier: Modifier = Modifier, size: Dp
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                score?.toString() ?: "–",
-                style = MaterialTheme.typography.displayMediumEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
+                if (score == null) "–" else valor.value.roundToInt().toString(),
+                style = numeroPesado(58.sp),
+                color = textColor,
             )
-            Text("de 100", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("de 100", style = MaterialTheme.typography.labelMedium, color = mutedColor)
         }
     }
 }
@@ -87,7 +114,7 @@ fun ScoreBadge(score: Int?, color: Color, modifier: Modifier = Modifier, size: D
             .background(color.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(score?.toString() ?: "?", style = MaterialTheme.typography.titleMediumEmphasized, color = color)
+        Text(score?.toString() ?: "?", style = numeroPesado(20.sp), color = color)
     }
 }
 
@@ -112,9 +139,17 @@ fun RangeBar(param: Param, value: Double, modifier: Modifier = Modifier) {
     val marker = colors.of(param.faixa.status(value))
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val ring = LocalSuperficies.current.item
+    val zona = LocalZoneColor.current // teal: a faixa ideal e a aceitável são "SCA ideal"
     val f = param.faixa
     val min = if (param == Param.PH) minOf(4.0, value) else 0.0
     val maxV = max(f.okMax * 1.3, value * 1.08)
+
+    // O marcador desliza da esquerda até o valor quando a régua aparece
+    val reduzido = LocalMovimentoReduzido.current
+    val chegada = remember { Animatable(if (reduzido) 1f else 0f) }
+    LaunchedEffect(value, reduzido) {
+        if (reduzido) chegada.snapTo(1f) else chegada.animateTo(1f, tween(700, delayMillis = 250, easing = EaseOutQuart))
+    }
 
     Canvas(modifier.fillMaxWidth().height(24.dp)) {
         fun x(v: Double) = ((v - min) / (maxV - min)).toFloat().coerceIn(0f, 1f) * size.width
@@ -122,9 +157,11 @@ fun RangeBar(param: Param, value: Double, modifier: Modifier = Modifier) {
         val y = (size.height - h) / 2
         val r = CornerRadius(h / 2)
         drawRoundRect(track, Offset(0f, y), Size(size.width, h), r)
-        drawRoundRect(colors.atencao.copy(alpha = 0.35f), Offset(x(f.okMin), y), Size(x(f.okMax) - x(f.okMin), h), r)
-        drawRoundRect(colors.ideal.copy(alpha = 0.8f), Offset(x(f.idealMin), y), Size(x(f.idealMax) - x(f.idealMin), h), r)
-        val cx = x(value).coerceIn(12.dp.toPx(), size.width - 12.dp.toPx())
+        drawRoundRect(zona.copy(alpha = 0.3f), Offset(x(f.okMin), y), Size(x(f.okMax) - x(f.okMin), h), r)
+        drawRoundRect(zona, Offset(x(f.idealMin), y), Size(x(f.idealMax) - x(f.idealMin), h), r)
+        val alvo = x(value).coerceIn(12.dp.toPx(), size.width - 12.dp.toPx())
+        val inicio = 12.dp.toPx()
+        val cx = inicio + (alvo - inicio) * chegada.value
         drawCircle(ring, radius = 12.dp.toPx(), center = Offset(cx, size.height / 2))
         drawCircle(marker, radius = 8.dp.toPx(), center = Offset(cx, size.height / 2))
     }
@@ -146,7 +183,8 @@ fun PhotoImage(path: String, modifier: Modifier = Modifier, maxDim: Int = 1400) 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, hint: String? = null) {
     Column(modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)) {
-        Text(text, style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
+        // Cobre é só para ação: o título de grupo fica em tinta suave (contraste alto em luz forte)
+        Text(text, style = MaterialTheme.typography.titleSmallEmphasized.titulo(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (hint != null) {
             Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

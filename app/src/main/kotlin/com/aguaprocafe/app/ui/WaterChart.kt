@@ -3,8 +3,13 @@
 package com.aguaprocafe.app.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.isSystemInDarkTheme
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -44,7 +49,6 @@ import com.aguaprocafe.app.domain.Param
 import com.aguaprocafe.app.domain.Verdict
 import kotlin.math.hypot
 import kotlin.math.min
-import kotlin.math.pow
 
 /*
  * O gráfico de água da SCA, igual ao do iPhone: dureza (GH) no eixo x, alcalinidade (KH) no y,
@@ -99,11 +103,40 @@ fun WaterChart(
     val padB = 30f
     val measurer = rememberTextMeasurer()
     val pxPerSp = LocalContext.current.resources.displayMetrics.scaledDensity
+    val reduzido = LocalMovimentoReduzido.current
+    val espaco = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
     // A rota anda uma vez: o ponto da água corrigida desliza até o destino e chega com a nova cor
-    val t = remember(route) { Animatable(if (route == null) 1f else 0f) }
+    val t = remember(route) { Animatable(if (route == null || reduzido) 1f else 0f) }
     LaunchedEffect(route) {
-        if (route != null) t.animateTo(1f, tween(durationMillis = 1100, delayMillis = 350, easing = easeOutQuart))
+        if (route != null && !reduzido) t.animateTo(1f, tween(durationMillis = 1100, delayMillis = 650, easing = easeOutQuart))
+    }
+
+    // Entrada: primeiro a zona ideal aparece, depois os pontos pulam para dentro em sequência
+    // (escala com quique + opacidade). `tempo` é a linha do tempo em ms; cada ponto lê a sua fatia.
+    val total = ENTRADA_ZONA_MS + (min(points.size, MAX_ESCALONADOS) - 1).coerceAtLeast(0) * PASSO_PONTO_MS + DURACAO_PONTO_MS
+    val tempo = remember { Animatable(if (reduzido) total else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduzido) tempo.animateTo(total, tween(total.toInt(), easing = LinearEasing))
+    }
+
+    // Posição animada de cada ponto: se a água muda (edição, prévia ao digitar), o ponto desliza
+    // até o lugar novo com a mola do tema em vez de saltar.
+    val posicoes = remember { mutableMapOf<String, Pair<Animatable<Float, AnimationVector1D>, Animatable<Float, AnimationVector1D>>>() }
+    LaunchedEffect(points, reduzido) {
+        posicoes.keys.retainAll(points.map { it.id }.toSet())
+        points.forEach { p ->
+            val a = posicoes[p.id]
+            if (a == null) {
+                posicoes[p.id] = Animatable(p.gh.toFloat()) to Animatable(p.kh.toFloat())
+            } else if (reduzido) {
+                launch { a.first.snapTo(p.gh.toFloat()) }
+                launch { a.second.snapTo(p.kh.toFloat()) }
+            } else {
+                launch { a.first.animateTo(p.gh.toFloat(), espaco) }
+                launch { a.second.animateTo(p.kh.toFloat(), espaco) }
+            }
+        }
     }
 
     fun x(gh: Double) = padL + (min(gh, MAX_GH * 0.98) / MAX_GH).toFloat() * (W - padL - padR)
@@ -137,7 +170,12 @@ fun WaterChart(
         fun texto(str: String, vx: Float, vy: Float, cor: Color, tam: Float = 11f, bold: Boolean = false, ancora: Float = 0f) {
             val layout = measurer.measure(
                 str,
-                TextStyle(color = cor, fontSize = (tam * s / pxPerSp).sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal),
+                TextStyle(
+                    color = cor,
+                    fontSize = (tam * s / pxPerSp).sp,
+                    fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                    fontFeatureSettings = TABULAR,
+                ),
             )
             drawText(layout, topLeft = Offset(vx * s - layout.size.width * ancora, vy * s - layout.size.height * 0.78f))
         }
@@ -159,15 +197,18 @@ fun WaterChart(
 
         val gh = Param.DUREZA.faixa
         val kh = Param.ALCALINIDADE.faixa
-        zona(o(x(gh.okMin), y(kh.okMax)), o(x(gh.okMax), y(kh.okMin)), ChartColors.zone.copy(alpha = 0.08f), ChartColors.zone.copy(alpha = 0.3f), s)
-        zona(o(x(gh.idealMin), y(kh.idealMax)), o(x(gh.idealMax), y(kh.idealMin)), ChartColors.zone.copy(alpha = 0.3f), ChartColors.zone, s)
+        // A zona teal é a primeira coisa a aparecer: é a referência que os pontos vão ocupar
+        val za = (tempo.value / ENTRADA_ZONA_MS).coerceIn(0f, 1f)
+        zona(o(x(gh.okMin), y(kh.okMax)), o(x(gh.okMax), y(kh.okMin)), ChartColors.zone.copy(alpha = 0.08f * za), ChartColors.zone.copy(alpha = 0.3f * za), s)
+        zona(o(x(gh.idealMin), y(kh.idealMax)), o(x(gh.idealMax), y(kh.idealMin)), ChartColors.zone.copy(alpha = 0.3f * za), ChartColors.zone.copy(alpha = za), s, traco = 1.5f)
 
         val f = focus?.let { id -> points.find { it.id == id } }
         val colado = f != null && hypot(x(f.gh) - x(gh.idealMin) - 24f, y(f.kh) - y(kh.idealMax)) < 22f
+        val legenda = ChartColors.zoneText.copy(alpha = za)
         if (colado) {
-            texto("ideal SCA", x(gh.idealMax) - 4f, y(kh.idealMin) - 4f, ChartColors.zoneText, bold = true, ancora = 1f)
+            texto("ideal SCA", x(gh.idealMax) - 4f, y(kh.idealMin) - 4f, legenda, tam = 12f, bold = true, ancora = 1f)
         } else {
-            texto("ideal SCA", x(gh.idealMin), y(kh.idealMax) - 5f, ChartColors.zoneText, bold = true)
+            texto("ideal SCA", x(gh.idealMin), y(kh.idealMax) - 5f, legenda, tam = 12f, bold = true)
         }
         texto(if (compact) "GH · dureza" else "GH · dureza, mg/L CaCO₃", W - padR, h - 1f, rotulo, bold = true, ancora = 1f)
         texto("KH · alcalinidade", padL, padT - 9f, rotulo, bold = true)
@@ -187,20 +228,25 @@ fun WaterChart(
             drawCircle(ChartColors.crema, 8f * s, o(ax, ay), style = Stroke(2.5f * s))
         }
 
-        points.forEach { p ->
+        points.forEachIndexed { i, p ->
             val on = p.id == focus
-            val alpha = if (focus != null && !on) 0.35f else 1f
-            val c = o(x(p.gh), y(p.kh))
+            // fatia do ponto na linha do tempo da entrada: 0 = ainda não nasceu, 1 = no lugar
+            val fatia = ((tempo.value - ENTRADA_ZONA_MS - min(i, MAX_ESCALONADOS - 1) * PASSO_PONTO_MS) / DURACAO_PONTO_MS).coerceIn(0f, 1f)
+            val quique = easeOutBack(fatia) // passa de 1 e assenta: o ponto "salta" para dentro
+            val aparece = (fatia * 2f).coerceIn(0f, 1f)
+            val alpha = (if (focus != null && !on) 0.35f else 1f) * aparece
+            val pos = posicoes[p.id]
+            val c = o(x(pos?.first?.value?.toDouble() ?: p.gh), y(pos?.second?.value?.toDouble() ?: p.kh))
             val cor = ChartColors.of(p.verdict)
-            if (on) drawCircle(cor.copy(alpha = 0.55f), 13f * s, c, style = Stroke(1.5f * s))
-            val r = (if (on) 8f else 6.5f) * s
+            if (on) drawCircle(cor.copy(alpha = 0.55f * aparece), 13f * s * quique, c, style = Stroke(1.5f * s))
+            val r = ((if (on) 8f else 6.5f) * s * quique).coerceAtLeast(0f)
             drawCircle(cor.copy(alpha = alpha), r, c)
             drawCircle(
                 ChartColors.espresso.copy(alpha = alpha), r, c,
                 style = Stroke(2f * s, pathEffect = if (fora(p)) PathEffect.dashPathEffect(floatArrayOf(2f * s, 2f * s)) else null),
             )
             if (fora(p) && !compact && route == null) {
-                texto("fora da escala", x(p.gh) - 11f, y(p.kh) + 18f, rotulo, ancora = 1f)
+                texto("fora da escala", x(p.gh) - 11f, y(p.kh) + 18f, rotulo.copy(alpha = rotulo.alpha * aparece), ancora = 1f)
             }
         }
     }
@@ -209,7 +255,9 @@ fun WaterChart(
 /** O bloco cor de espresso que carrega o gráfico, com a legenda embaixo. */
 @Composable
 fun ChartCard(caption: String, modifier: Modifier = Modifier, highlight: String? = null, chart: @Composable () -> Unit) {
-    Surface(color = ChartColors.espresso, shape = RoundedCornerShape(28.dp), modifier = modifier.fillMaxWidth()) {
+    // DESIGN.md: sem sombra; no escuro o espresso quase some no fundo, então ganha um fio claro
+    val borda = if (isSystemInDarkTheme()) BorderStroke(1.dp, ChartColors.onEspresso.copy(alpha = 0.12f)) else null
+    Surface(color = ChartColors.espresso, shape = RoundedCornerShape(28.dp), border = borda, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 18.dp)) {
             chart()
             Spacer(Modifier.height(10.dp))
@@ -231,14 +279,16 @@ fun ChartCard(caption: String, modifier: Modifier = Modifier, highlight: String?
     }
 }
 
-private fun DrawScope.zona(a: Offset, b: Offset, fill: Color, stroke: Color, s: Float) {
+private fun DrawScope.zona(a: Offset, b: Offset, fill: Color, stroke: Color, s: Float, traco: Float = 1f) {
     val r = CornerRadius(4f * s)
     drawRoundRect(fill, a, Size(b.x - a.x, b.y - a.y), r)
-    drawRoundRect(stroke, a, Size(b.x - a.x, b.y - a.y), r, style = Stroke(s))
+    drawRoundRect(stroke, a, Size(b.x - a.x, b.y - a.y), r, style = Stroke(traco * s))
 }
 
 private fun fmtInt(v: Double) = v.toInt().toString()
 
-/** Easing usado nas animações de chegada (o mesmo do iPhone). */
-@Suppress("unused")
-private fun quart(k: Float) = 1 - (1 - k).pow(4)
+// Linha do tempo da entrada do gráfico (ms)
+private const val ENTRADA_ZONA_MS = 260f
+private const val PASSO_PONTO_MS = 45f
+private const val DURACAO_PONTO_MS = 520f
+private const val MAX_ESCALONADOS = 12

@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,6 +81,9 @@ fun HomeScreen(
     BackHandler(menuAberto) { menuAberto = false }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val fundo = LocalSuperficies.current.tela
+    // A cascata da lista toca uma vez por abertura do app; ao voltar de uma água, a lista já está lá
+    val entrada = EntradaHome
+    remember { entrada.iniciarSeVazio() }
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -87,7 +91,7 @@ fun HomeScreen(
             containerColor = fundo,
             topBar = {
                 LargeFlexibleTopAppBar(
-                    title = { Text(stringResource(R.string.app_name)) },
+                    title = { Text(stringResource(R.string.app_name), fontFamily = Arredondada, fontWeight = FontWeight.ExtraBold) },
                     subtitle = {
                         Text(
                             when (waters.size) {
@@ -121,13 +125,18 @@ fun HomeScreen(
                         }
                         ChartCard(
                             caption = "${waters.size} ${if (waters.size == 1) "água" else "águas"} no gráfico da SCA. Toque num ponto para abrir.",
+                            modifier = Modifier.escalonado(entrada, "grafico", 0),
                         ) {
                             WaterChart(pontos, "Gráfico de dureza e alcalinidade com ${pontos.size} águas", onSelect = onOpen)
                         }
                         Spacer(Modifier.height(16.dp))
                     }
                     itemsIndexed(waters, key = { _, it -> it.first.id }) { i, (w, e) ->
-                        WaterItem(w, e, i, waters.size) { onOpen(w.id) }
+                        // Cada água entra um pouco depois da anterior (só as primeiras; o resto já está lá)
+                        WaterItem(
+                            w, e, i, waters.size,
+                            Modifier.escalonado(entrada, w.id, atrasoDaOrdem(2 + i.coerceAtMost(8), 55)),
+                        ) { onOpen(w.id) }
                     }
                 }
             }
@@ -188,7 +197,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun WaterItem(w: WaterLabel, e: Evaluation, index: Int, count: Int, onClick: () -> Unit) {
+private fun WaterItem(w: WaterLabel, e: Evaluation, index: Int, count: Int, entrada: Modifier, onClick: () -> Unit) {
     val color = LocalStatusColors.current.of(e.verdict)
     val p = e.profile
     val resumo = listOfNotNull(
@@ -200,12 +209,12 @@ private fun WaterItem(w: WaterLabel, e: Evaluation, index: Int, count: Int, onCl
         onClick = onClick,
         shapes = ListItemDefaults.segmentedShapes(index, count),
         colors = itemColors(),
-        modifier = Modifier.padding(top = if (index > 0) ListItemDefaults.SegmentedGap else 0.dp),
+        modifier = Modifier.padding(top = if (index > 0) ListItemDefaults.SegmentedGap else 0.dp).then(entrada).pressScale(),
         leadingContent = { ScoreBadge(e.score, color) },
         supportingContent = {
             Column {
                 Text(e.verdict.title, color = color, style = MaterialTheme.typography.bodyMediumEmphasized)
-                if (resumo.isNotEmpty()) Text(resumo)
+                if (resumo.isNotEmpty()) Text(resumo, style = MaterialTheme.typography.bodyMedium.tabular())
             }
         },
         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
@@ -216,30 +225,35 @@ private fun WaterItem(w: WaterLabel, e: Evaluation, index: Int, count: Int, onCl
 
 @Composable
 private fun EmptyState(modifier: Modifier, onCamera: () -> Unit, onGallery: () -> Unit, onManual: () -> Unit) {
+    // Entrada em cascata: ícone, pergunta, texto e depois os três botões
+    val entrada = remember { EntradaState() }
     Column(
         modifier.fillMaxSize().padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // A gota crema sobre o espresso: o mesmo ícone do app, no mesmo par de cores
         Box(
             Modifier
+                .escalonado(entrada, "icone", 0, 28.dp)
                 .size(140.dp)
                 .clip(MaterialShapes.Cookie12Sided.toShape())
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(Brand.espresso),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painterResource(R.drawable.ic_drop),
                 null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = Brand.crema,
                 modifier = Modifier.size(56.dp),
             )
         }
         Spacer(Modifier.height(28.dp))
         Text(
             "Qual água vai no seu café?",
-            style = MaterialTheme.typography.headlineMediumEmphasized,
+            style = MaterialTheme.typography.headlineMediumEmphasized.titulo(),
             textAlign = TextAlign.Center,
+            modifier = Modifier.escalonado(entrada, "titulo", 120),
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -248,12 +262,17 @@ private fun EmptyState(modifier: Modifier, onCamera: () -> Unit, onGallery: () -
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
+            modifier = Modifier.escalonado(entrada, "texto", 220),
         )
         Spacer(Modifier.height(32.dp))
         Button(
             onClick = onCamera,
             shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.fillMaxWidth().heightIn(min = ButtonDefaults.MediumContainerHeight),
+            modifier = Modifier
+                .escalonado(entrada, "b1", 320)
+                .fillMaxWidth()
+                .heightIn(min = ButtonDefaults.MediumContainerHeight)
+                .pressScale(),
             contentPadding = ButtonDefaults.MediumContentPadding,
         ) {
             Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(22.dp))
@@ -264,7 +283,11 @@ private fun EmptyState(modifier: Modifier, onCamera: () -> Unit, onGallery: () -
         FilledTonalButton(
             onClick = onGallery,
             shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.fillMaxWidth().heightIn(min = ButtonDefaults.MediumContainerHeight),
+            modifier = Modifier
+                .escalonado(entrada, "b2", 400)
+                .fillMaxWidth()
+                .heightIn(min = ButtonDefaults.MediumContainerHeight)
+                .pressScale(),
             contentPadding = ButtonDefaults.MediumContentPadding,
         ) {
             Icon(painterResource(R.drawable.ic_gallery), null, Modifier.size(22.dp))
@@ -272,6 +295,10 @@ private fun EmptyState(modifier: Modifier, onCamera: () -> Unit, onGallery: () -
             Text("Escolher da galeria", style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(6.dp))
-        TextButton(onClick = onManual, shapes = ButtonDefaults.shapes()) { Text("Digitar os valores") }
+        TextButton(
+            onClick = onManual,
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.escalonado(entrada, "b3", 480).pressScale(),
+        ) { Text("Digitar os valores") }
     }
 }

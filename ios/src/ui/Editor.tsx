@@ -13,6 +13,7 @@ import { closeEditor, type Editing, save } from '../state'
 import { getPhoto } from '../store'
 import { Chart } from './Chart'
 import { ScoreTile } from './common'
+import { ANIMATE, atraso } from './motion'
 import { Paste } from './Paste'
 
 type Ocr =
@@ -151,6 +152,7 @@ export function Editor({ editing }: { editing: Editing }) {
     <Popup
       opened={opened}
       push
+      animate={ANIMATE}
       swipeToClose={!dirty}
       onPopupClosed={closeEditor}
       className="editor"
@@ -166,10 +168,12 @@ export function Editor({ editing }: { editing: Editing }) {
         <input ref={library} type="file" accept="image/*" className="sr-only" onChange={escolher} />
 
         <BlockTitle>Rótulo</BlockTitle>
-        <div className="scan">
+        <div className={`scan rise${ocr.state === 'running' ? ' reading' : ''}`}>
           {photoUrl && (
             <div className="scan-photo">
               <img src={photoUrl} alt="Foto do rótulo" />
+              {/* Enquanto o OCR lê, uma faixa de crema varre a foto de cima a baixo e volta, em laço */}
+              {ocr.state === 'running' && <div className="scan-sweep" aria-hidden="true" />}
               <button type="button" className="scan-remove" aria-label="Remover foto" onClick={removerFoto}>
                 <Icon aria-hidden="true" f7="xmark" />
               </button>
@@ -243,6 +247,8 @@ export function Editor({ editing }: { editing: Editing }) {
                   placeholder={FIELDS[f].unit || '—'}
                   value={values[f] ?? ''}
                   className={fromOcr.has(f) ? 'from-ocr' : undefined}
+                  // Os campos lidos acendem em sequência (a ordem dos preenchidos, não a da lista)
+                  style={fromOcr.has(f) ? { animationDelay: `${atraso([...fromOcr].indexOf(f), 0, 45)}ms` } : undefined}
                   onInput={(ev) => campo(f, ev.target.value)}
                 />
               ))}
@@ -265,7 +271,7 @@ export function Editor({ editing }: { editing: Editing }) {
 
         {pasting && <Paste onUse={(t) => aplicar(parseText(t), 'texto')} onClose={() => setPasting(false)} />}
 
-        <Actions opened={askDiscard} onActionsClosed={() => setAskDiscard(false)}>
+        <Actions animate={ANIMATE} opened={askDiscard} onActionsClosed={() => setAskDiscard(false)}>
           <ActionsGroup>
             <ActionsLabel>Você preencheu dados que ainda não foram salvos.</ActionsLabel>
             <ActionsButton color="red" onClick={() => setOpened(false)}>Descartar alterações</ActionsButton>
@@ -282,15 +288,15 @@ export function Editor({ editing }: { editing: Editing }) {
 function OcrStatus({ ocr }: { ocr: Ocr }) {
   if (ocr.state === 'running') {
     return (
-      <div className="ocr-status">
+      <div key="lendo" className="ocr-status running" role="status">
         <Preloader size={20} />
-        <div>Lendo o rótulo…<small>Na primeira vez demora um pouco mais.</small></div>
+        <div>Lendo o rótulo<span className="dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span><small>Na primeira vez demora um pouco mais.</small></div>
       </div>
     )
   }
   if (ocr.state === 'failed') {
     return (
-      <div className="ocr-status warn">
+      <div key="falhou" className="ocr-status warn">
         <Icon aria-hidden="true" f7="exclamationmark_triangle_fill" />
         <div>Não consegui ler a foto.<small>{ocr.message}</small></div>
       </div>
@@ -298,7 +304,7 @@ function OcrStatus({ ocr }: { ocr: Ocr }) {
   }
   if (ocr.state === 'done' && ocr.found === 0) {
     return (
-      <div className="ocr-status warn">
+      <div key="vazio" className="ocr-status warn">
         <Icon aria-hidden="true" f7="exclamationmark_triangle_fill" />
         <div>
           Não achei valores {ocr.from === 'foto' ? 'na foto' : 'no texto'}.
@@ -309,7 +315,7 @@ function OcrStatus({ ocr }: { ocr: Ocr }) {
   }
   if (ocr.state === 'done') {
     return (
-      <div className="ocr-status ok">
+      <div key="pronto" className="ocr-status ok">
         <Icon aria-hidden="true" f7="checkmark_circle_fill" />
         <div>
           Encontrei {ocr.found} {ocr.found === 1 ? 'valor' : 'valores'}.
